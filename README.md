@@ -36,3 +36,7 @@ The map uses CARTO's light OpenStreetMap-based tiles and displays attribution. P
 - “Submit enquiry” only shows a demo confirmation.
 - The location selector filters Bengaluru areas; it does not request device location.
 - The map needs an internet connection to load its tiles.
+
+## Design reference
+
+See [Visual guidelines](docs/visual-guidelines.md) for the app visual direction, reusable components, and the supplied screenshots.
