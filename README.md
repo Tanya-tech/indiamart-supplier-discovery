@@ -1,18 +1,28 @@
 # IndiaMART Buyer App · Supplier Discovery
 
-A mobile-first, front-end-only prototype for exploring dummy industrial pump suppliers in Bengaluru. The list, map, filters, supplier preview, profile panel, and enquiry confirmation all run in the browser; no account or backend is required.
+This repository contains the native iPhone prototype in `mobile/` and an earlier browser demo in the repository root. The native app is the primary version: it uses React Native, Expo, MapLibre Native, OpenStreetMap tiles, and local dummy supplier records.
 
-## Run it locally
+## Run the native iPhone app
+
+See [`mobile/README.md`](mobile/README.md). With Xcode installed on macOS, run `cd mobile && npx expo run:ios`. MapLibre is a native module and requires a development build; it does not run in Expo Go.
+
+The mobile app supports supplier search, Bengaluru area and distance filters, rating and verified filters, map/list switching, clustered map points, supplier details, and a local demo enquiry confirmation.
+
+## Browser demo
+
+The original Vite demo is a mobile-first browser prototype. It uses dummy suppliers and local state for search, filters, map/list switching, supplier previews, details, and enquiry confirmation.
+
+### Run the browser demo locally
 
 1. Install Node.js (the current LTS release is suitable).
 2. In this folder, run `npm install`.
 3. Run `npm run dev` and open the local address Vite prints.
 
-## Change the sample suppliers
+### Change the browser demo suppliers
 
 Edit `src/data/suppliers.json`. Each supplier has an `id`, display information, a rating, and `lat`/`lng` coordinates. Coordinates are decimal latitude and longitude. Keep IDs unique. The map reads the same records as the list, so filters update both views together.
 
-## Publish on GitHub Pages
+### Publish the browser demo on GitHub Pages
 
 1. Push this project to a GitHub repository.
 2. In the repository, open **Settings → Pages** and choose **GitHub Actions** as the publishing source.
