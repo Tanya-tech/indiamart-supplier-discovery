@@ -136,3 +136,9 @@
   .compare-price-row strong{font-size:9px}
 }
 @media(min-width:721px){.preview-carousel{left:auto;right:12px;transform:none}.preview-carousel.with-shortlist{bottom:83px}.compare-dock{left:50%;transform:translateX(-50%)}}
+
+/* Comparison is a list-first screen; map controls stay in Discovery only. */
+.comparison-layout.list-only{display:block;height:auto;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent}
+.comparison-panel-list{position:relative!important;left:auto!important;right:auto!important;bottom:auto!important;max-height:none;overflow:visible;margin:0;padding:14px;border:1px solid #e3e7e8;border-radius:10px;background:#f7f8f9}
+.comparison-panel-list .comparison-cards{grid-template-columns:1fr}
+@media(max-width:720px){.comparison-panel-list{margin:0 10px 14px;padding:10px;border-radius:10px}.comparison-panel-list .comparison-cards{grid-template-columns:1fr}}
