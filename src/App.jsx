@@ -9,6 +9,7 @@ import indiaMartLogo from './assets/indiamart-logo.png';
 import { ActionButton, AppHeader, BottomNavigation, EmptyState, FilterChip, LocationChipBar, Modal, ProductSearchField, SegmentedControl, SupplierCard, SupplierPreviewCard, supplierNavOptions } from './components/ui.jsx';
 import ComponentCatalog from './components/ComponentCatalog.jsx';
 import SupplierComparisonView from './components/SupplierComparisonView.jsx';
+import PostEnquiryView from './components/PostEnquiryView.jsx';
 
 const businessTypes = ['Manufacturer', 'Wholesaler', 'Distributor', 'Trader'];
 const radiusOptions = [2, 4, 5, 10, 25, 50];
@@ -76,6 +77,8 @@ function FilterPanel({ value, onChange, onClear }) {
 
 function App() {
   if (new URLSearchParams(window.location.search).has('ui-kit')) return <ComponentCatalog/>;
+  const postEnquiryMode = new URLSearchParams(window.location.search).get('post-enquiry');
+  if (postEnquiryMode) return <PostEnquiryView suppliers={suppliers} onBack={() => { window.location.href = window.location.pathname; }}/>;
   const comparisonMode = new URLSearchParams(window.location.search).get('compare');
   if (comparisonMode) return <SupplierComparisonView suppliers={suppliers} demo={comparisonMode === 'demo'} onBack={() => { window.location.href = window.location.pathname; }}/>;
 
@@ -187,7 +190,7 @@ function App() {
       </section>
       <footer className="footnote">Sample supplier locations · Bengaluru city outline is illustrative · Map data © OpenStreetMap contributors</footer>
     </main>
-    <BottomNavigation active="Home"/>
+    <BottomNavigation active="Home" onChange={(label) => { if (label === 'Enquiries') window.location.href = `${window.location.pathname}?post-enquiry=demo`; }}/>
     {previewOpen && view === 'map' && <div className={`preview-carousel ${shortlist.length ? 'with-shortlist' : ''}`} ref={previewTrackRef} aria-label="Selected supplier previews">
       {previewIds.map((id) => {
         const supplier = visible.find((item) => item.id === id);
