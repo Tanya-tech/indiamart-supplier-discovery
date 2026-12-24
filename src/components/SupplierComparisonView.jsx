@@ -1,37 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Circle, MapContainer, Marker, Polygon, TileLayer, useMap } from 'react-leaflet';
-import L from 'leaflet';
-import { ActionButton, AppHeader, BottomNavigation, Modal, LocationChipBar, Rating, VerifiedBadge, supplierNavOptions, SegmentedControl } from './ui.jsx';
-import { BENGALURU_CITY_BOUNDARY, BUYER_LOCATIONS, distanceKm } from '../data/geo.js';
+import { ActionButton, AppHeader, BottomNavigation, Modal, LocationChipBar, Rating, VerifiedBadge } from './ui.jsx';
+import { BUYER_LOCATIONS, distanceKm } from '../data/geo.js';
 import { readBuyerLocation, readShortlist, writeBuyerLocation, writeShortlist } from '../data/prototypeStorage.js';
 import logo from '../assets/indiamart-logo.png';
 
 const alternativesRadii = [5, 10, 25];
 const businessTypes = ['All types', 'Manufacturer', 'Wholesaler', 'Distributor', 'Trader'];
-
-function comparePin(kind, number, selected) {
-  return L.divIcon({
-    className: `compare-map-pin ${kind}${selected ? ' selected' : ''}`,
-    html: `<span>${number}</span>`,
-    iconSize: [38, 44],
-    iconAnchor: [19, 40],
-  });
-}
-
-const buyerPin = L.divIcon({ className: 'buyer-location-pin', html: '<span><i></i></span>', iconSize: [38, 46], iconAnchor: [19, 42] });
-
-function FitComparison({ suppliers, focus }) {
-  const map = useMap();
-  const boundsKey = suppliers.map((item) => `${item.id}:${item.lat},${item.lng}`).join('|');
-  useEffect(() => {
-    if (suppliers.length > 1) map.fitBounds(L.latLngBounds(suppliers.map((item) => [item.lat, item.lng])).pad(0.18), { maxZoom: 12, animate: false });
-    else if (suppliers.length === 1) map.setView([suppliers[0].lat, suppliers[0].lng], 12, { animate: false });
-  }, [boundsKey, map]);
-  useEffect(() => {
-    if (focus) map.flyTo([focus.lat, focus.lng], Math.max(map.getZoom(), 13), { duration: 0.25 });
-  }, [focus, map]);
-  return null;
-}
 
 function CompareSupplierCard({ supplier, distance, selected, nearbyCount, onSelect, onDetails, onEnquiry, onRemove, onExplore }) {
   return <article className={`compare-supplier-card ${selected ? 'selected' : ''}`} onClick={() => onSelect(supplier)}>
@@ -69,12 +43,9 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
     return [...saved, ...suppliers.slice(0, 2).map((supplier) => supplier.id).filter((id) => !saved.includes(id))].slice(0, 2);
   });
   const [buyerLocation, setBuyerLocation] = useState(readBuyerLocation);
-  const [view, setView] = useState('map');
   const [selectedId, setSelectedId] = useState(() => readShortlist()[0] ?? (demo ? suppliers[0]?.id : null));
   const [nearbyRadius, setNearbyRadius] = useState(5);
   const [nearbyType, setNearbyType] = useState('All types');
-  const [focus, setFocus] = useState(null);
-  const [expanded, setExpanded] = useState(false);
   const [dialog, setDialog] = useState(null);
 
   const location = BUYER_LOCATIONS[buyerLocation] ?? BUYER_LOCATIONS.Bengaluru;
@@ -94,8 +65,6 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
       .map((supplier) => ({ ...supplier, nearbyDistance: distanceKm(selectedSupplier, supplier), buyerDistance: distanceKm(location, supplier) }))
       .sort((a, b) => a.nearbyDistance - b.nearbyDistance);
   }, [location, nearbyRadius, nearbyType, selectedSupplier, shortlist, suppliers]);
-  const mapItems = [...shortlisted, ...alternatives];
-
   useEffect(() => writeShortlist(shortlist), [shortlist]);
   const addOrRemove = (supplier) => setShortlist((current) => current.includes(supplier.id)
     ? current.filter((id) => id !== supplier.id)
@@ -104,7 +73,7 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
     setShortlist((current) => current.filter((id) => id !== supplier.id));
     if (selectedId === supplier.id) setSelectedId(shortlist.find((id) => id !== supplier.id) ?? null);
   };
-  const select = (supplier) => { setSelectedId(supplier.id); setFocus(supplier); };
+  const select = (supplier) => setSelectedId(supplier.id);
   const setLocation = (value) => { setBuyerLocation(value); writeBuyerLocation(value); };
   const nearbyCount = (supplier) => suppliers.filter((other) => other.id !== supplier.id && !shortlist.includes(other.id)
     && other.product === supplier.product && distanceKm(supplier, other) <= 5).length;
@@ -114,25 +83,11 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
     <main>
       <section className="comparison-header"><button className="comparison-back" onClick={onBack}>← Discovery</button><div><h1>Compare suppliers</h1><p>{shortlisted.length} shortlisted · Sample locations around Bengaluru{demo && ' · Demo shortlist'}</p></div><LocationChipBar value={buyerLocation} options={Object.keys(BUYER_LOCATIONS)} onChange={setLocation} onNearMe={() => setLocation(null)}/></section>
       {shortlisted.length < 2 ? <section className="comparison-empty"><div>☆</div><h2>Shortlist at least two suppliers</h2><p>Add suppliers from Discovery to compare their locations, distance and nearby alternatives here.</p><ActionButton onClick={onBack}>Back to Discovery</ActionButton></section> : <>
-        <div className="comparison-toolbar"><div className="comparison-key"><span className="key-shortlist"/> Shortlisted <span className="key-alternative"/> Nearby alternatives</div><SegmentedControl value={view} options={supplierNavOptions} onChange={setView} label="Choose comparison view"/></div>
         <section className="featured-suppliers" aria-label="Recommended suppliers"><div className="featured-suppliers-heading"><div><h2>Top suppliers for {shortlisted[0]?.product ?? 'your product'}</h2><p>IndiaMART supplier tags · sample recommendations</p></div></div><div className="featured-suppliers-track"><FeaturedSupplierCard supplier={leadingSupplier} tag="Leading Supplier" isSaved={shortlist.includes(leadingSupplier?.id)} onToggle={addOrRemove}/><FeaturedSupplierCard supplier={starSupplier} tag="Star Supplier" isSaved={shortlist.includes(starSupplier?.id)} onToggle={addOrRemove}/></div></section>
-        <section className={`comparison-layout ${view}`}>
-          <div className="comparison-map" aria-label="Shortlisted supplier comparison map">
-            <MapContainer center={[location.lat, location.lng]} zoom={11} zoomControl scrollWheelZoom preferCanvas>
-              <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
-              <Polygon positions={BENGALURU_CITY_BOUNDARY} pathOptions={{ color: '#00988c', weight: 1.5, opacity: 0.45, dashArray: '6 5', fillOpacity: 0.025 }}/>
-              <Marker position={[location.lat, location.lng]} icon={buyerPin} zIndexOffset={1000} title={`Your location: ${location.label}`}/>
-              {selectedSupplier && <><Circle center={[selectedSupplier.lat, selectedSupplier.lng]} radius={nearbyRadius * 1000} pathOptions={{ color: '#df8a36', weight: 1, dashArray: '5 6', fillColor: '#f0ad67', fillOpacity: 0.035 }}/><Marker position={[selectedSupplier.lat, selectedSupplier.lng]} icon={comparePin('shortlisted', '★', true)} title={`${selectedSupplier.name}, selected`}/></>}
-              {shortlisted.filter((item) => item.id !== selectedSupplier?.id).map((supplier, index) => <Marker key={supplier.id} position={[supplier.lat, supplier.lng]} icon={comparePin('shortlisted', index + 1, false)} eventHandlers={{ click: () => select(supplier) }} title={`${supplier.name}, shortlisted`}/>) }
-              {alternatives.map((supplier) => <Marker key={supplier.id} position={[supplier.lat, supplier.lng]} icon={comparePin('alternative', '+', false)} eventHandlers={{ click: () => select(supplier) }} title={`${supplier.name}, nearby alternative`}/>) }
-              <FitComparison suppliers={mapItems} focus={focus}/>
-            </MapContainer>
-            {selectedSupplier && <div className="selected-map-label"><b>{selectedSupplier.name}</b><span>{selectedSupplier.premisesType} · {selectedSupplier.buyerDistance?.toFixed(1) ?? distanceKm(location, selectedSupplier).toFixed(1)} km from {location.label}</span></div>}
-          </div>
-          <aside className={`comparison-panel ${expanded ? 'expanded' : ''}`}>
-            <button className="comparison-sheet-handle" aria-label={expanded ? 'Collapse comparison panel' : 'Expand comparison panel'} onClick={() => setExpanded(!expanded)}><span/></button>
+        <section className="comparison-layout list-only">
+          <aside className="comparison-panel comparison-panel-list">
             <div className="comparison-panel-heading"><div><h2>Shortlisted suppliers</h2><span>{shortlisted.length} suppliers · {location.label} reference</span></div><button onClick={() => setShortlist([])}>Clear all</button></div>
-            <div className="comparison-cards">{shortlisted.map((supplier) => <CompareSupplierCard key={supplier.id} supplier={supplier} distance={supplier.buyerDistance} selected={supplier.id === selectedSupplier?.id} nearbyCount={nearbyCount(supplier)} onSelect={select} onDetails={(item) => setDialog({ type: 'details', supplier: item })} onEnquiry={(item) => setDialog({ type: 'enquiry', supplier: item })} onRemove={remove} onExplore={(item) => { select(item); setExpanded(true); }}/>)}</div>
+            <div className="comparison-cards">{shortlisted.map((supplier) => <CompareSupplierCard key={supplier.id} supplier={supplier} distance={supplier.buyerDistance} selected={supplier.id === selectedSupplier?.id} nearbyCount={nearbyCount(supplier)} onSelect={select} onDetails={(item) => setDialog({ type: 'details', supplier: item })} onEnquiry={(item) => setDialog({ type: 'enquiry', supplier: item })} onRemove={remove} onExplore={select}/>)}</div>
             {selectedSupplier && <section className="nearby-section"><div className="nearby-heading"><div><h2>Nearby alternatives</h2><p>Same product · within {nearbyRadius} km of {selectedSupplier.name}</p></div></div><div className="nearby-controls"><label>Radius<select value={nearbyRadius} onChange={(event) => setNearbyRadius(Number(event.target.value))}>{alternativesRadii.map((radius) => <option key={radius} value={radius}>{radius} km</option>)}</select></label><label>Business type<select value={nearbyType} onChange={(event) => setNearbyType(event.target.value)}>{businessTypes.map((type) => <option key={type}>{type}</option>)}</select></label></div>{alternatives.length ? alternatives.map((supplier) => <NearbyCard key={supplier.id} supplier={supplier} distance={supplier.nearbyDistance} isSaved={shortlist.includes(supplier.id)} onSelect={select} onAdd={addOrRemove}/>) : <p className="nearby-empty">No other matching suppliers within this radius. Try a larger radius or another business type.</p>}</section>}
           </aside>
         </section>
