@@ -85,6 +85,7 @@ export function SupplierPreviewCard({ supplier, buyerLocationLabel = 'your locat
     <button className={`preview-shortlist ${isShortlisted ? 'saved' : ''}`} aria-label={`${isShortlisted ? 'Remove' : 'Add'} ${supplier.name} ${isShortlisted ? 'from' : 'to'} shortlist`} aria-pressed={isShortlisted} onClick={() => onToggleShortlist?.(supplier)}>{isShortlisted ? '★' : '☆'}</button>
     <button className="preview-close" onClick={onClose} aria-label="Close supplier preview">×</button>
     <button className="preview-top" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}><SupplierAvatar supplier={supplier} className="large"/><div><div className="supplier-name">{supplier.name}{supplier.verified && <VerifiedBadge/>}</div><div className="supplier-category">{supplier.businessType} · {supplier.category}</div></div></button>
+    {supplier.price && <div className="preview-price"><strong>{supplier.price}</strong><span>Indicative starting price</span></div>}
     <div className="preview-stats"><Rating value={supplier.rating} reviews={supplier.reviews}/><span>⌖ {supplier.area}, Bengaluru</span><span>{Number.isFinite(supplier.distanceKm) ? `${supplier.distanceKm.toFixed(1)} km from ${buyerLocationLabel}` : `${supplier.years} years in business`}</span></div>
     <div className="preview-response-rate"><span aria-hidden="true">☎</span> {supplier.responseRate}% response rate</div>
     {expanded && <div className="preview-extra"><span>{supplier.address}</span><span>{supplier.years} years in business</span></div>}
