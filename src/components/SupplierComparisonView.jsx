@@ -37,9 +37,21 @@ function CompareSupplierCard({ supplier, distance, selected, nearbyCount, onSele
   return <article className={`compare-supplier-card ${selected ? 'selected' : ''}`} onClick={() => onSelect(supplier)}>
     <div className="compare-card-head"><div><h3>{supplier.name}{supplier.verified && <VerifiedBadge/>}</h3><p>{supplier.businessType} · {supplier.product}</p></div><button type="button" className="compare-remove" aria-label={`Remove ${supplier.name} from shortlist`} onClick={(event) => { event.stopPropagation(); onRemove(supplier); }}>×</button></div>
     <div className="compare-card-badges"><span className={supplier.locationVerified ? 'location-verified' : 'location-unverified'}>{supplier.locationVerified ? '✓ Location verified' : 'Location not verified'}</span><span>{supplier.premisesType}</span></div>
+    {supplier.price && <div className="compare-price-row"><strong>{supplier.price}</strong><span>Indicative price</span></div>}
     <div className="compare-card-facts"><span><Rating value={supplier.rating} reviews={supplier.reviews}/></span><span>{distance.toFixed(1)} km away <small>approx. straight-line</small></span><span>{nearbyCount} nearby alternatives</span></div>
     <p className="compare-address">{supplier.address} · {supplier.area}</p>
     <div className="compare-card-actions"><button type="button" onClick={(event) => { event.stopPropagation(); onExplore(supplier); }}>Nearby</button><ActionButton variant="outline" onClick={(event) => { event.stopPropagation(); onDetails(supplier); }}>Details</ActionButton><ActionButton onClick={(event) => { event.stopPropagation(); onEnquiry(supplier); }}>Enquire</ActionButton></div>
+  </article>;
+}
+
+function FeaturedSupplierCard({ supplier, tag, isSaved, onToggle }) {
+  if (!supplier) return null;
+  return <article className="featured-supplier-card">
+    <span className={`featured-tier ${tag === 'Leading Supplier' ? 'leading' : 'star'}`}>{tag}</span>
+    <h3>{supplier.name}{supplier.verified && <VerifiedBadge/>}</h3>
+    <p>{supplier.businessType} · {supplier.area}</p>
+    <div className="featured-supplier-meta"><Rating value={supplier.rating} reviews={supplier.reviews}/>{supplier.price && <strong>{supplier.price}</strong>}</div>
+    <button type="button" aria-pressed={isSaved} onClick={() => onToggle(supplier)}>{isSaved ? 'Starred ✓' : '☆ Add to compare'}</button>
   </article>;
 }
 
@@ -68,6 +80,8 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
   const location = BUYER_LOCATIONS[buyerLocation] ?? BUYER_LOCATIONS.Bengaluru;
   const supplierById = useMemo(() => new Map(suppliers.map((supplier) => [supplier.id, supplier])), [suppliers]);
   const shortlisted = shortlist.map((id) => supplierById.get(id)).filter(Boolean).map((supplier) => ({ ...supplier, buyerDistance: distanceKm(location, supplier) }));
+  const leadingSupplier = useMemo(() => [...suppliers].sort((a, b) => (Number(b.verified) * 2 + b.responseRate / 100 + b.rating / 5) - (Number(a.verified) * 2 + a.responseRate / 100 + a.rating / 5))[0] ?? null, [suppliers]);
+  const starSupplier = useMemo(() => [...suppliers].filter((supplier) => supplier.id !== leadingSupplier?.id).sort((a, b) => b.rating - a.rating || b.reviews - a.reviews)[0] ?? null, [leadingSupplier, suppliers]);
   const selectedSupplier = supplierById.get(selectedId) ?? shortlisted[0] ?? null;
   const alternatives = useMemo(() => {
     if (!selectedSupplier) return [];
@@ -101,6 +115,7 @@ export default function SupplierComparisonView({ suppliers, onBack, demo = false
       <section className="comparison-header"><button className="comparison-back" onClick={onBack}>← Discovery</button><div><h1>Compare suppliers</h1><p>{shortlisted.length} shortlisted · Sample locations around Bengaluru{demo && ' · Demo shortlist'}</p></div><LocationChipBar value={buyerLocation} options={Object.keys(BUYER_LOCATIONS)} onChange={setLocation} onNearMe={() => setLocation(null)}/></section>
       {shortlisted.length < 2 ? <section className="comparison-empty"><div>☆</div><h2>Shortlist at least two suppliers</h2><p>Add suppliers from Discovery to compare their locations, distance and nearby alternatives here.</p><ActionButton onClick={onBack}>Back to Discovery</ActionButton></section> : <>
         <div className="comparison-toolbar"><div className="comparison-key"><span className="key-shortlist"/> Shortlisted <span className="key-alternative"/> Nearby alternatives</div><SegmentedControl value={view} options={supplierNavOptions} onChange={setView} label="Choose comparison view"/></div>
+        <section className="featured-suppliers" aria-label="Recommended suppliers"><div className="featured-suppliers-heading"><div><h2>Top suppliers for {shortlisted[0]?.product ?? 'your product'}</h2><p>IndiaMART supplier tags · sample recommendations</p></div></div><div className="featured-suppliers-track"><FeaturedSupplierCard supplier={leadingSupplier} tag="Leading Supplier" isSaved={shortlist.includes(leadingSupplier?.id)} onToggle={addOrRemove}/><FeaturedSupplierCard supplier={starSupplier} tag="Star Supplier" isSaved={shortlist.includes(starSupplier?.id)} onToggle={addOrRemove}/></div></section>
         <section className={`comparison-layout ${view}`}>
           <div className="comparison-map" aria-label="Shortlisted supplier comparison map">
             <MapContainer center={[location.lat, location.lng]} zoom={11} zoomControl scrollWheelZoom preferCanvas>
