@@ -1,0 +1,24 @@
+:root {
+  --im-teal: #009f91;
+  --im-teal-dark: #007e72;
+  --im-teal-soft: #ddf3f0;
+  --im-indigo: #292579;
+  --im-indigo-action: #34368f;
+  --im-text: #20212b;
+  --im-muted: #666a76;
+  --im-surface: #ffffff;
+  --im-surface-muted: #f4f5f7;
+  --im-border: #e1e3e8;
+  --im-rating: #f2a900;
+  --im-verified: #0a9a82;
+  --im-radius-sm: 6px;
+  --im-radius-md: 10px;
+  --im-radius-lg: 14px;
+  --im-radius-pill: 999px;
+  --im-space-1: 4px;
+  --im-space-2: 8px;
+  --im-space-3: 12px;
+  --im-space-4: 16px;
+  --im-space-5: 24px;
+  --im-shadow-card: 0 5px 22px rgb(24 32 52 / 18%);
+}
