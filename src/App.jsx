@@ -1,65 +1,190 @@
-import { useMemo, useState } from 'react';
-import { MapContainer, TileLayer, Marker, useMap } from 'react-leaflet';
+import { useEffect, useMemo, useState } from 'react';
+import { Circle, CircleMarker, MapContainer, Marker, Polygon, TileLayer, useMap } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
 import suppliers from './data/suppliers.json';
+import { BENGALURU_CITY_BOUNDARY, BUYER_LOCATIONS, distanceKm, isInsideBengaluru } from './data/geo.js';
+import { readBuyerLocation, readShortlist, writeBuyerLocation, writeShortlist } from './data/prototypeStorage.js';
+import indiaMartLogo from './assets/indiamart-logo.png';
+import { ActionButton, AppHeader, BottomNavigation, EmptyState, FilterChip, LocationChipBar, Modal, ProductSearchField, SegmentedControl, SupplierCard, SupplierPreviewCard, supplierNavOptions } from './components/ui.jsx';
+import ComponentCatalog from './components/ComponentCatalog.jsx';
+import SupplierComparisonView from './components/SupplierComparisonView.jsx';
 
-const pinIcon = L.divIcon({ className: 'supplier-pin', html: '<span>₹</span>', iconSize: [38, 42], iconAnchor: [19, 38] });
-const selectedPinIcon = L.divIcon({ className: 'supplier-pin selected', html: '<span>₹</span>', iconSize: [42, 46], iconAnchor: [21, 42] });
-const filters = ['All suppliers', 'Verified', '4.5+ rating'];
+const businessTypes = ['Manufacturer', 'Wholesaler', 'Distributor', 'Trader'];
+const radiusOptions = [2, 4, 5, 10, 25, 50];
 
-function Recenter({ supplier }) {
+function supplierIcon(supplier, selected) {
+  const kind = supplier.verified ? 'verified' : 'unverified';
+  const mark = supplier.verified ? '✓' : '•';
+  return L.divIcon({
+    className: `supplier-pin ${kind}${selected ? ' selected' : ''}`,
+    html: `<span>${mark}</span>`,
+    iconSize: selected ? [44, 48] : [38, 42],
+    iconAnchor: selected ? [22, 44] : [19, 38],
+  });
+}
+
+const buyerLocationIcon = L.divIcon({
+  className: 'buyer-location-pin',
+  html: '<span><i></i></span>',
+  iconSize: [38, 46],
+  iconAnchor: [19, 42],
+});
+
+function MapFit({ center, coverage, radiusKm, rows }) {
   const map = useMap();
-  if (supplier) map.flyTo([supplier.lat, supplier.lng], 14, { duration: 0.45 });
+  useEffect(() => {
+    const bounds = coverage === 'city'
+      ? L.latLngBounds(BENGALURU_CITY_BOUNDARY).pad(0.08)
+      : L.latLng(center.lat, center.lng).toBounds(radiusKm * 2000);
+    map.fitBounds(bounds, { padding: [24, 24], maxZoom: 12, animate: false });
+  }, [center.lat, center.lng, coverage, map, radiusKm, rows.length]);
   return null;
 }
 
+function RecenterSelected({ supplier, active }) {
+  const map = useMap();
+  useEffect(() => {
+    if (active && supplier) map.flyTo([supplier.lat, supplier.lng], 14, { duration: 0.35 });
+  }, [active, map, supplier]);
+  return null;
+}
+
+function MapZoomTools({ center }) {
+  const map = useMap();
+  return <div className="map-zoom-tools" onClick={(event) => event.stopPropagation()}>
+    <button aria-label="Zoom in" onClick={() => map.zoomIn()}>+</button>
+    <button aria-label="Zoom out" onClick={() => map.zoomOut()}>−</button>
+    <button aria-label="Center on buyer location" onClick={() => map.flyTo([center.lat, center.lng], 11, { duration: 0.25 })}>◎</button>
+  </div>;
+}
+
+function SupplierDensity({ rows }) {
+  const features = useMemo(() => rows.map((supplier) => {
+    const nearby = rows.reduce((count, other) => count + (distanceKm(supplier, other) <= 3.5 ? 1 : 0), 0);
+    return { ...supplier, intensity: nearby };
+  }), [rows]);
+
+  return <>{features.map((supplier) => {
+    const intensity = Math.min(1, supplier.intensity / 8);
+    const color = intensity >= 0.75 ? '#dc523b' : intensity >= 0.45 ? '#e9a231' : '#039789';
+    return <CircleMarker key={`density-${supplier.id}`} center={[supplier.lat, supplier.lng]} radius={17 + supplier.intensity * 2.2} pathOptions={{ color, weight: 1, opacity: 0.18, fillColor: color, fillOpacity: 0.13 + intensity * 0.17 }} interactive={false}/>;
+  })}</>;
+}
+
+function FilterPanel({ value, onChange, onClear }) {
+  const toggleBusiness = (type) => {
+    const selected = value.businessTypes.includes(type);
+    onChange({ ...value, businessTypes: selected ? value.businessTypes.filter((item) => item !== type) : [...value.businessTypes, type] });
+  };
+  return <section className="filter-panel discovery-filter-panel" aria-label="Supplier filters">
+    <fieldset className="filter-fieldset"><legend>Business type</legend><div className="filter-options business-options">{businessTypes.map((type) => <label key={type}><input type="checkbox" checked={value.businessTypes.includes(type)} onChange={() => toggleBusiness(type)}/><span>{type}</span></label>)}</div></fieldset>
+    <label className="filter-select">Coverage<select value={value.coverage} onChange={(event) => onChange({ ...value, coverage: event.target.value })}><option value="city">Bengaluru city area</option><option value="radius">Custom radius</option></select></label>
+    <label className={`filter-select ${value.coverage === 'city' ? 'filter-disabled' : ''}`}>Distance<select disabled={value.coverage === 'city'} value={value.radiusKm} onChange={(event) => onChange({ ...value, radiusKm: Number(event.target.value) })}>{radiusOptions.map((distance) => <option key={distance} value={distance}>{distance} km radius</option>)}</select></label>
+    <label className="filter-select">Verification<select value={value.verification} onChange={(event) => onChange({ ...value, verification: event.target.value })}><option value="all">All suppliers</option><option value="verified">Verified only</option><option value="unverified">Unverified only</option></select></label>
+    <label className="filter-select">Rating<select value={value.minimumRating} onChange={(event) => onChange({ ...value, minimumRating: Number(event.target.value) })}><option value="0">Any rating</option><option value="3">3+ rating</option><option value="4">4+ rating</option><option value="4.5">4.5+ rating</option></select></label>
+    <button className="clear-filters" onClick={onClear}>Clear all</button>
+  </section>;
+}
+
 function App() {
+  if (new URLSearchParams(window.location.search).has('ui-kit')) return <ComponentCatalog/>;
+  const comparisonMode = new URLSearchParams(window.location.search).get('compare');
+  if (comparisonMode) return <SupplierComparisonView suppliers={suppliers} demo={comparisonMode === 'demo'} onBack={() => { window.location.href = window.location.pathname; }}/>;
+
   const [view, setView] = useState('map');
   const [query, setQuery] = useState('industrial pumps');
-  const [activeFilter, setActiveFilter] = useState(filters[0]);
-  const [area, setArea] = useState('All Bengaluru');
-  const [distance, setDistance] = useState('Any distance');
+  const [quickFilter, setQuickFilter] = useState('All suppliers');
+  const [filterValues, setFilterValues] = useState({ businessTypes: [], coverage: 'city', radiusKm: 4, verification: 'all', minimumRating: 0 });
+  const [buyerLocation, setBuyerLocation] = useState(readBuyerLocation);
   const [showFilters, setShowFilters] = useState(false);
-  const [showLocations, setShowLocations] = useState(false);
-  const [selected, setSelected] = useState(null);
+  const [densityMode, setDensityMode] = useState(false);
+  const [shortlist, setShortlist] = useState(readShortlist);
+  const [selectedId, setSelectedId] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [recenterSelected, setRecenterSelected] = useState(false);
   const [detail, setDetail] = useState(false);
   const [enquiry, setEnquiry] = useState(false);
   const [sent, setSent] = useState(false);
 
-  const visible = useMemo(() => suppliers.filter((s) => {
-    const matchesQuery = `${s.product} ${s.name} ${s.category}`.toLowerCase().includes(query.toLowerCase());
-    const matchesQuick = activeFilter === 'All suppliers' || (activeFilter === 'Verified' ? s.verified : s.rating >= 4.5);
-    const matchesArea = area === 'All Bengaluru' || s.area === area;
-    const km = Math.hypot((s.lat - 12.9716) * 111, (s.lng - 77.5946) * 88);
-    const matchesDistance = distance === 'Any distance' || km <= Number(distance.replace(' km', ''));
-    return matchesQuery && matchesQuick && matchesArea && matchesDistance;
-  }), [query, activeFilter, area, distance]);
+  const location = BUYER_LOCATIONS[buyerLocation] ?? BUYER_LOCATIONS.Bengaluru;
+  useEffect(() => writeShortlist(shortlist), [shortlist]);
+  const visible = useMemo(() => suppliers.map((supplier) => ({
+    ...supplier,
+    distanceKm: distanceKm(location, supplier),
+  })).filter((supplier) => {
+    const haystack = `${supplier.product} ${supplier.name} ${supplier.category} ${supplier.businessType} ${supplier.area}`.toLowerCase();
+    const queryMatches = !query.trim() || haystack.includes(query.trim().toLowerCase());
+    const quickMatches = quickFilter === 'All suppliers' || (quickFilter === 'Verified' ? supplier.verified : supplier.rating >= 4.5);
+    const typesMatch = filterValues.businessTypes.length === 0 || filterValues.businessTypes.includes(supplier.businessType);
+    const verificationMatches = filterValues.verification === 'all' || (filterValues.verification === 'verified' ? supplier.verified : !supplier.verified);
+    const coverageMatches = filterValues.coverage === 'city' ? isInsideBengaluru(supplier) : supplier.distanceKm <= filterValues.radiusKm;
+    return queryMatches && quickMatches && typesMatch && verificationMatches && supplier.rating >= filterValues.minimumRating && coverageMatches;
+  }), [filterValues, location, query, quickFilter]);
 
-  const chooseSupplier = (supplier) => { setSelected(supplier); setDetail(false); };
+  const selectedSupplier = visible.find((supplier) => supplier.id === selectedId) ?? null;
+  useEffect(() => {
+    if (selectedId && !visible.some((supplier) => supplier.id === selectedId)) {
+      setSelectedId(null);
+      setPreviewOpen(false);
+      setRecenterSelected(false);
+    }
+  }, [selectedId, visible]);
+
+  const selectSupplier = (supplier, fromMarker = false) => {
+    setSelectedId(supplier.id);
+    setRecenterSelected(true);
+    setPreviewOpen(fromMarker);
+    setDetail(false);
+  };
+  const toggleShortlist = (supplier) => setShortlist((current) => current.includes(supplier.id)
+    ? current.filter((id) => id !== supplier.id)
+    : [...current, supplier.id]);
+  const changeBuyerLocation = (value) => { setBuyerLocation(value); writeBuyerLocation(value); };
+  const openComparison = () => { window.location.href = `${window.location.pathname}?compare=1`; };
+  const clearFilters = () => {
+    setQuickFilter('All suppliers');
+    setFilterValues({ businessTypes: [], coverage: 'city', radiusKm: 4, verification: 'all', minimumRating: 0 });
+    changeBuyerLocation('Bengaluru');
+  };
   const closeOverlay = () => { setDetail(false); setEnquiry(false); setSent(false); };
 
   return <div className="app-shell">
-    <header className="topbar"><div className="brand"><span className="brand-mark">India<span>MART</span></span><span className="buyer-label">BUYER</span></div><button className="avatar" aria-label="Profile">A</button></header>
+    <AppHeader logo={indiaMartLogo}/>
     <main>
-      <section className="intro"><div className="eyebrow"><span className="live-dot" /> SUPPLIER DISCOVERY</div><h1>Find the right supplier<br className="desktop-break" /> around you.</h1><p>Compare trusted businesses, all in one place.</p></section>
-      <section className="search-panel" aria-label="Search suppliers"><div className="searchbox"><span className="search-icon">⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search products and suppliers" placeholder="What are you looking for?"/><button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>×</button></div><div className="location-wrap"><button className="location-button" onClick={() => setShowLocations(!showLocations)}><span>⌖</span><span><small>SUPPLIER LOCATION</small>{area === 'All Bengaluru' ? 'Bengaluru' : area} <i>⌄</i></span></button>{showLocations && <div className="location-menu">{['All Bengaluru', ...new Set(suppliers.map(s => s.area))].map(place => <button key={place} onClick={() => { setArea(place); setShowLocations(false); }}>{place}{place === area && <span>✓</span>}</button>)}</div>}</div></section>
-      <section className="results-heading"><div><h2>Suppliers near Bengaluru</h2><p><strong>{visible.length}</strong> suppliers for <span>“{query || 'all products'}”</span></p></div><button className="sort-button">✧ <span>Recommended</span>⌄</button></section>
-      <section className="filter-row" aria-label="Supplier filters">{filters.map((f) => <button key={f} onClick={() => setActiveFilter(f)} className={`filter-chip ${activeFilter === f ? 'active' : ''}`}>{f === 'Verified' && <span className="tiny-check">✓</span>}{f}</button>)}<button className={`more-filters ${showFilters ? 'active' : ''}`} onClick={() => setShowFilters(!showFilters)}>☷ <span>Filters</span></button></section>
-      {showFilters && <section className="filter-panel"><label>Distance<select value={distance} onChange={e => setDistance(e.target.value)}><option>Any distance</option><option>5 km</option><option>10 km</option><option>20 km</option></select></label><label>Supplier area<select value={area} onChange={e => setArea(e.target.value)}>{['All Bengaluru', ...new Set(suppliers.map(s => s.area))].map(place => <option key={place}>{place}</option>)}</select></label><button onClick={() => { setArea('All Bengaluru'); setDistance('Any distance'); setActiveFilter('All suppliers'); }}>Reset filters</button></section>}
-      <div className="content-header"><div className="result-count"><span className="mini-dot" /> {visible.length} results around you</div><div className="view-toggle" aria-label="Choose results view"><button onClick={() => setView('list')} className={view === 'list' ? 'current' : ''}>☷ <span>List</span></button><button onClick={() => setView('map')} className={view === 'map' ? 'current' : ''}>⌖ <span>Map</span></button></div></div>
-      <section className={`discovery ${view}`}>
-        <div className="map-panel"><MapContainer center={[12.9634, 77.601]} zoom={11} scrollWheelZoom={false} zoomControl={false}>
-          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO' url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" />
-          <MarkerClusterGroup chunkedLoading showCoverageOnHover={false} spiderfyOnMaxZoom>{visible.map((s) => <Marker key={s.id} position={[s.lat, s.lng]} icon={selected?.id === s.id ? selectedPinIcon : pinIcon} eventHandlers={{ click: () => chooseSupplier(s) }} />)}</MarkerClusterGroup>
-          {selected && <Recenter supplier={selected} />}
-        </MapContainer><button className="map-locate" title="Center on Bengaluru">◎</button><div className="map-legend"><span className="legend-pin">₹</span><span>Suppliers</span><span className="legend-sep"/><span className="legend-cluster">{visible.length}</span><span>Businesses</span></div></div>
-        <aside className="supplier-list" aria-label="Supplier results"><div className="list-scroll">{visible.map((s, i) => <article key={s.id} className={`supplier-row ${selected?.id === s.id ? 'highlighted' : ''}`} onClick={() => chooseSupplier(s)}><div className="supplier-logo" style={{ '--logo-hue': `${(i * 43 + 182) % 360}` }}>{s.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</div><div className="supplier-copy"><div className="supplier-name">{s.name}{s.verified && <span className="verified">✓</span>}</div><div className="supplier-category">{s.category}</div><div className="supplier-meta"><span>★ <b>{s.rating}</b> <em>({s.reviews})</em></span><i>·</i><span>{s.area}</span></div><div className="supplier-price">{s.price}</div><div className="supplier-actions"><button onClick={(e) => { e.stopPropagation(); chooseSupplier(s); setEnquiry(true); }}>Get best price <span>→</span></button><button className="phone-action" onClick={(e) => { e.stopPropagation(); chooseSupplier(s); setDetail(true); }}>Details</button></div></div><button className="row-more" aria-label={`More about ${s.name}`} onClick={(e) => { e.stopPropagation(); chooseSupplier(s); setDetail(true); }}>···</button></article>)}</div></aside>
+      <section className="search-panel" aria-label="Search suppliers"><ProductSearchField value={query} onChange={setQuery}/><LocationChipBar value={buyerLocation} options={Object.keys(BUYER_LOCATIONS)} onChange={changeBuyerLocation} onNearMe={() => changeBuyerLocation(null)}/></section>
+      <section className="filter-row" aria-label="Quick supplier filters">
+        {['All suppliers', 'Verified', '4.5+ rating'].map((filter) => <FilterChip key={filter} onClick={() => setQuickFilter(filter)} active={quickFilter === filter} leading={filter === 'Verified' && <span className="tiny-check">✓</span>}>{filter}</FilterChip>)}
+        <button className={`more-filters ${showFilters ? 'active' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>☷ <span>Filters</span></button>
+        {shortlist.length >= 2 && <button className="compare-shortlist-cta" onClick={openComparison}>Compare suppliers <span>{shortlist.length}</span></button>}
       </section>
-      <footer className="footnote">Showing sample suppliers in Bengaluru <span>·</span> Map data © OpenStreetMap & CARTO</footer>
+      {showFilters && <FilterPanel value={filterValues} onChange={setFilterValues} onClear={clearFilters}/>}
+      <div className="content-header"><div className="result-count"><span className="mini-dot"/> {visible.length} results in {filterValues.coverage === 'city' ? 'Bengaluru city' : `${filterValues.radiusKm} km`}</div><SegmentedControl value={view} options={supplierNavOptions} onChange={setView} label="Choose results view"/></div>
+      <section className={`discovery ${view}`}>
+        <div className="map-panel">
+          <MapContainer center={[location.lat, location.lng]} zoom={11} scrollWheelZoom zoomControl={false} preferCanvas>
+            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+            {filterValues.coverage === 'city' ? <Polygon positions={BENGALURU_CITY_BOUNDARY} pathOptions={{ color: '#00988c', weight: 2, opacity: 0.9, dashArray: '7 5', fillColor: '#5dc7b9', fillOpacity: 0.07 }}/> : <Circle center={[location.lat, location.lng]} radius={filterValues.radiusKm * 1000} pathOptions={{ color: '#34368f', weight: 1.5, opacity: 0.75, dashArray: '7 6', fillColor: '#34368f', fillOpacity: 0.045 }}/>}
+            <Marker position={[location.lat, location.lng]} icon={buyerLocationIcon} zIndexOffset={1000} title={`Your selected location: ${location.label}`}/>
+            {densityMode ? <SupplierDensity rows={visible}/> : <MarkerClusterGroup chunkedLoading showCoverageOnHover={false} spiderfyOnMaxZoom>{visible.map((supplier) => <Marker key={supplier.id} position={[supplier.lat, supplier.lng]} icon={supplierIcon(supplier, selectedId === supplier.id)} eventHandlers={{ click: () => selectSupplier(supplier, true) }} title={`${supplier.name} · ${supplier.verified ? 'Verified supplier' : 'Supplier'}`}/>)}</MarkerClusterGroup>}
+            <MapFit center={location} coverage={filterValues.coverage} radiusKm={filterValues.radiusKm} rows={visible}/>
+            <RecenterSelected supplier={selectedSupplier} active={recenterSelected && view === 'map'}/>
+            <MapZoomTools center={location}/>
+          </MapContainer>
+          <div className="map-mode-control"><button className={densityMode ? 'active' : ''} aria-pressed={densityMode} onClick={() => setDensityMode(!densityMode)}>Density</button></div>
+          <div className="map-legend"><span className="buyer-legend-dot"/><span>Your location</span><span className="legend-sep"/><span className={`coverage-legend ${filterValues.coverage}`}/><span>{filterValues.coverage === 'city' ? 'City boundary' : `${filterValues.radiusKm} km radius`}</span><span className="legend-sep"/><span className="legend-pin verified-legend">✓</span><span>Verified</span><span className="legend-pin unverified-legend">•</span><span>Other</span><span className="legend-sep"/><span className="legend-cluster">{visible.length}</span><span>Suppliers</span></div>
+        </div>
+        <aside className="supplier-list" aria-label="Supplier results"><div className="list-scroll">{visible.length ? visible.map((supplier, index) => <SupplierCard key={supplier.id} supplier={supplier} index={index} selected={selectedId === supplier.id} isShortlisted={shortlist.includes(supplier.id)} onToggleShortlist={toggleShortlist} onSelect={selectSupplier} onDetails={(item) => { selectSupplier(item); setDetail(true); }} onEnquiry={(item) => { selectSupplier(item); setEnquiry(true); }}/>) : <EmptyState title="No suppliers match these filters" action={<ActionButton variant="outline" onClick={clearFilters}>Clear all filters</ActionButton>}>Try a larger radius, a different business type, or clear your filters.</EmptyState>}</div></aside>
+      </section>
+      <footer className="footnote">Sample supplier locations · Bengaluru city outline is illustrative · Map data © OpenStreetMap contributors</footer>
     </main>
-    {selected && <div className="preview-card"><button className="preview-close" onClick={() => setSelected(null)} aria-label="Close supplier preview">×</button><div className="preview-top"><div className="supplier-logo large" style={{ '--logo-hue': `${(suppliers.indexOf(selected) * 43 + 182) % 360}` }}>{selected.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</div><div><div className="supplier-name">{selected.name}{selected.verified && <span className="verified">✓</span>}</div><div className="supplier-category">{selected.category}</div></div></div><div className="preview-stats"><span>★ <b>{selected.rating}</b> ({selected.reviews} reviews)</span><span>⌖ {selected.area}, Bengaluru</span><span>{selected.years} years in business</span></div><div className="preview-buttons"><button className="outline-button" onClick={() => setDetail(true)}>View details</button><button className="primary-button" onClick={() => setEnquiry(true)}>Send enquiry <span>→</span></button></div></div>}
-    {(detail || enquiry) && <div className="modal-backdrop" onClick={closeOverlay}><section className="dialog" onClick={(e) => e.stopPropagation()}><button className="dialog-close" onClick={closeOverlay}>×</button>{detail ? <><div className="dialog-kicker">SUPPLIER PROFILE</div><h2>{selected.name}</h2><p className="dialog-sub">{selected.category} · {selected.area}, Bengaluru</p><div className="detail-grid"><div><small>PRODUCT</small><b>{selected.product}</b></div><div><small>STARTING PRICE</small><b>{selected.price}</b></div><div><small>RATING</small><b>★ {selected.rating} ({selected.reviews})</b></div><div><small>EXPERIENCE</small><b>{selected.years} years</b></div></div><button className="primary-button full" onClick={() => { setDetail(false); setEnquiry(true); }}>Send enquiry →</button></> : sent ? <div className="success-state"><div className="success-icon">✓</div><div className="dialog-kicker">ENQUIRY READY</div><h2>Request noted!</h2><p>This is a demo. Your enquiry was not sent to a real supplier.</p><button className="primary-button full" onClick={closeOverlay}>Done</button></div> : <><div className="dialog-kicker">QUICK ENQUIRY · DEMO</div><h2>Ask for the best price</h2><p className="dialog-sub">Your request is for <b>{selected.name}</b>.</p><label className="field-label">What do you need?<textarea defaultValue={`Please share your best price for ${selected.product}.`} /></label><label className="field-label">Your name<input placeholder="Enter your name" /></label><label className="field-label">Mobile number<input inputMode="tel" placeholder="Enter mobile number" /></label><button className="primary-button full" onClick={() => setSent(true)}>Submit enquiry <span>→</span></button><p className="demo-note">Prototype only · no details are sent or stored.</p></>}</section></div>}
+    <BottomNavigation active="Home"/>
+    {previewOpen && view === 'map' && <SupplierPreviewCard supplier={selectedSupplier} buyerLocationLabel={location.label} isShortlisted={shortlist.includes(selectedSupplier?.id)} onToggleShortlist={toggleShortlist} onClose={() => { setPreviewOpen(false); setSelectedId(null); }} onDetails={() => setDetail(true)} onEnquiry={() => setEnquiry(true)}/>}
+    {(detail || enquiry) && selectedSupplier && <Modal title={detail ? selectedSupplier.name : (sent ? 'Request noted!' : 'Ask for the best price')} eyebrow={detail ? 'SUPPLIER PROFILE' : 'QUICK ENQUIRY · DEMO'} onClose={closeOverlay}>
+      {detail ? <><p className="dialog-sub">{selectedSupplier.businessType} · {selectedSupplier.category} · {selectedSupplier.area}, Bengaluru</p><div className="detail-grid"><div><small>PRODUCT</small><b>{selectedSupplier.product}</b></div><div><small>STARTING PRICE</small><b>{selectedSupplier.price}</b></div><div><small>RATING</small><b>★ {selectedSupplier.rating} ({selectedSupplier.reviews})</b></div><div><small>CALL RESPONSE</small><b>{selectedSupplier.responseRate}%</b></div><div><small>DISTANCE</small><b>{selectedSupplier.distanceKm.toFixed(1)} km</b></div><div><small>VERIFICATION</small><b>{selectedSupplier.verified ? 'Verified supplier' : 'Not verified'}</b></div><div><small>EXPERIENCE</small><b>{selectedSupplier.years} years</b></div></div><ActionButton className="full" onClick={() => { setDetail(false); setEnquiry(true); }}>Send enquiry →</ActionButton></>
+        : sent ? <div className="success-state"><div className="success-icon">✓</div><p>This is a demo. Your enquiry was not sent to a real supplier.</p><ActionButton className="full" onClick={closeOverlay}>Done</ActionButton></div>
+          : <><p className="dialog-sub">Your request is for <b>{selectedSupplier.name}</b>.</p><label className="field-label">What do you need?<textarea defaultValue={`Please share your best price for ${selectedSupplier.product}.`}/></label><label className="field-label">Your name<input placeholder="Enter your name"/></label><label className="field-label">Mobile number<input inputMode="tel" placeholder="Enter mobile number"/></label><ActionButton className="full" onClick={() => setSent(true)}>Submit enquiry <span>→</span></ActionButton><p className="demo-note">Prototype only · no details are sent or stored.</p></>}
+    </Modal>}
   </div>;
 }
 
