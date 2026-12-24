@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, MapContainer, Marker, Polygon, TileLayer, useMap } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
@@ -88,6 +88,8 @@ function App() {
   const [shortlist, setShortlist] = useState(readShortlist);
   const [selectedId, setSelectedId] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewIds, setPreviewIds] = useState([]);
+  const previewTrackRef = useRef(null);
   const [recenterSelected, setRecenterSelected] = useState(false);
   const [detail, setDetail] = useState(false);
   const [enquiry, setEnquiry] = useState(false);
@@ -95,6 +97,11 @@ function App() {
 
   const location = BUYER_LOCATIONS[buyerLocation] ?? BUYER_LOCATIONS.Bengaluru;
   useEffect(() => writeShortlist(shortlist), [shortlist]);
+  useEffect(() => {
+    if (previewOpen && previewTrackRef.current) {
+      previewTrackRef.current.scrollTo({ left: previewTrackRef.current.scrollWidth, behavior: 'smooth' });
+    }
+  }, [previewIds, previewOpen]);
   const visible = useMemo(() => suppliers.map((supplier) => ({
     ...supplier,
     distanceKm: distanceKm(location, supplier),
@@ -121,6 +128,9 @@ function App() {
     setSelectedId(supplier.id);
     setRecenterSelected(true);
     setPreviewOpen(fromMarker);
+    if (fromMarker) setPreviewIds((current) => current.includes(supplier.id)
+      ? [...current.filter((id) => id !== supplier.id), supplier.id]
+      : [...current, supplier.id]);
     setDetail(false);
   };
   const toggleShortlist = (supplier) => setShortlist((current) => current.includes(supplier.id)
@@ -134,6 +144,20 @@ function App() {
     changeBuyerLocation('Bengaluru');
   };
   const closeOverlay = () => { setDetail(false); setEnquiry(false); setSent(false); };
+  const removePreview = (id) => {
+    const remaining = previewIds.filter((itemId) => itemId !== id);
+    setPreviewIds(remaining);
+    if (selectedId === id) {
+      const nextId = remaining.at(-1);
+      setSelectedId(nextId ?? null);
+      if (!nextId) setPreviewOpen(false);
+      setRecenterSelected(Boolean(nextId));
+    }
+  };
+  const focusShortlistedSupplier = (id) => {
+    const supplier = visible.find((item) => item.id === id);
+    if (supplier) selectSupplier(supplier, true);
+  };
 
   return <div className="app-shell">
     <AppHeader logo={indiaMartLogo}/>
@@ -164,7 +188,18 @@ function App() {
       <footer className="footnote">Sample supplier locations · Bengaluru city outline is illustrative · Map data © OpenStreetMap contributors</footer>
     </main>
     <BottomNavigation active="Home"/>
-    {previewOpen && view === 'map' && <SupplierPreviewCard supplier={selectedSupplier} buyerLocationLabel={location.label} isShortlisted={shortlist.includes(selectedSupplier?.id)} onToggleShortlist={toggleShortlist} onClose={() => { setPreviewOpen(false); setSelectedId(null); }} onDetails={() => setDetail(true)} onEnquiry={() => setEnquiry(true)}/>}
+    {previewOpen && view === 'map' && <div className={`preview-carousel ${shortlist.length ? 'with-shortlist' : ''}`} ref={previewTrackRef} aria-label="Selected supplier previews">
+      {previewIds.map((id) => {
+        const supplier = visible.find((item) => item.id === id);
+        if (!supplier) return null;
+        return <SupplierPreviewCard key={id} supplier={supplier} buyerLocationLabel={location.label} isShortlisted={shortlist.includes(id)} onToggleShortlist={toggleShortlist} onClose={() => removePreview(id)} onDetails={() => { setSelectedId(id); setDetail(true); }} onEnquiry={() => { setSelectedId(id); setEnquiry(true); }}/>
+      })}
+    </div>}
+    {shortlist.length > 0 && <aside className="compare-dock" aria-label="Supplier comparison shortlist">
+      <div className="compare-dock-copy"><strong>{shortlist.length} supplier{shortlist.length === 1 ? '' : 's'} starred</strong><div className="compare-dock-suppliers">{shortlist.map((id) => { const supplier = suppliers.find((item) => item.id === id); return supplier && <button key={id} type="button" onClick={() => focusShortlistedSupplier(id)} title={supplier.name}>{supplier.name}</button>; })}</div></div>
+      <button className="compare-dock-action" type="button" disabled={shortlist.length < 2} onClick={openComparison}>Compare <span>→</span></button>
+      {shortlist.length < 2 && <span className="compare-dock-hint">Star one more supplier</span>}
+    </aside>}
     {(detail || enquiry) && selectedSupplier && <Modal title={detail ? selectedSupplier.name : (sent ? 'Request noted!' : 'Ask for the best price')} eyebrow={detail ? 'SUPPLIER PROFILE' : 'QUICK ENQUIRY · DEMO'} onClose={closeOverlay}>
       {detail ? <><p className="dialog-sub">{selectedSupplier.businessType} · {selectedSupplier.category} · {selectedSupplier.area}, Bengaluru</p><div className="detail-grid"><div><small>PRODUCT</small><b>{selectedSupplier.product}</b></div><div><small>STARTING PRICE</small><b>{selectedSupplier.price}</b></div><div><small>RATING</small><b>★ {selectedSupplier.rating} ({selectedSupplier.reviews})</b></div><div><small>CALL RESPONSE</small><b>{selectedSupplier.responseRate}%</b></div><div><small>DISTANCE</small><b>{selectedSupplier.distanceKm.toFixed(1)} km</b></div><div><small>VERIFICATION</small><b>{selectedSupplier.verified ? 'Verified supplier' : 'Not verified'}</b></div><div><small>EXPERIENCE</small><b>{selectedSupplier.years} years</b></div></div><ActionButton className="full" onClick={() => { setDetail(false); setEnquiry(true); }}>Send enquiry →</ActionButton></>
         : sent ? <div className="success-state"><div className="success-icon">✓</div><p>This is a demo. Your enquiry was not sent to a real supplier.</p><ActionButton className="full" onClick={closeOverlay}>Done</ActionButton></div>
