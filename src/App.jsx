@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Circle, CircleMarker, MapContainer, Marker, Polygon, TileLayer, useMap } from 'react-leaflet';
+import { Circle, MapContainer, Marker, Polygon, TileLayer, useMap } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
 import suppliers from './data/suppliers.json';
@@ -53,23 +53,10 @@ function RecenterSelected({ supplier, active }) {
 function MapZoomTools({ center }) {
   const map = useMap();
   return <div className="map-zoom-tools" onClick={(event) => event.stopPropagation()}>
+    <button aria-label="Center on buyer location" onClick={() => map.flyTo([center.lat, center.lng], 11, { duration: 0.25 })}>◎</button>
     <button aria-label="Zoom in" onClick={() => map.zoomIn()}>+</button>
     <button aria-label="Zoom out" onClick={() => map.zoomOut()}>−</button>
-    <button aria-label="Center on buyer location" onClick={() => map.flyTo([center.lat, center.lng], 11, { duration: 0.25 })}>◎</button>
   </div>;
-}
-
-function SupplierDensity({ rows }) {
-  const features = useMemo(() => rows.map((supplier) => {
-    const nearby = rows.reduce((count, other) => count + (distanceKm(supplier, other) <= 3.5 ? 1 : 0), 0);
-    return { ...supplier, intensity: nearby };
-  }), [rows]);
-
-  return <>{features.map((supplier) => {
-    const intensity = Math.min(1, supplier.intensity / 8);
-    const color = intensity >= 0.75 ? '#dc523b' : intensity >= 0.45 ? '#e9a231' : '#039789';
-    return <CircleMarker key={`density-${supplier.id}`} center={[supplier.lat, supplier.lng]} radius={17 + supplier.intensity * 2.2} pathOptions={{ color, weight: 1, opacity: 0.18, fillColor: color, fillOpacity: 0.13 + intensity * 0.17 }} interactive={false}/>;
-  })}</>;
 }
 
 function FilterPanel({ value, onChange, onClear }) {
@@ -98,7 +85,6 @@ function App() {
   const [filterValues, setFilterValues] = useState({ businessTypes: [], coverage: 'city', radiusKm: 4, verification: 'all', minimumRating: 0 });
   const [buyerLocation, setBuyerLocation] = useState(readBuyerLocation);
   const [showFilters, setShowFilters] = useState(false);
-  const [densityMode, setDensityMode] = useState(false);
   const [shortlist, setShortlist] = useState(readShortlist);
   const [selectedId, setSelectedId] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -166,12 +152,11 @@ function App() {
             <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
             {filterValues.coverage === 'city' ? <Polygon positions={BENGALURU_CITY_BOUNDARY} pathOptions={{ color: '#00988c', weight: 2, opacity: 0.9, dashArray: '7 5', fillColor: '#5dc7b9', fillOpacity: 0.07 }}/> : <Circle center={[location.lat, location.lng]} radius={filterValues.radiusKm * 1000} pathOptions={{ color: '#34368f', weight: 1.5, opacity: 0.75, dashArray: '7 6', fillColor: '#34368f', fillOpacity: 0.045 }}/>}
             <Marker position={[location.lat, location.lng]} icon={buyerLocationIcon} zIndexOffset={1000} title={`Your selected location: ${location.label}`}/>
-            {densityMode ? <SupplierDensity rows={visible}/> : <MarkerClusterGroup chunkedLoading showCoverageOnHover={false} spiderfyOnMaxZoom>{visible.map((supplier) => <Marker key={supplier.id} position={[supplier.lat, supplier.lng]} icon={supplierIcon(supplier, selectedId === supplier.id)} eventHandlers={{ click: () => selectSupplier(supplier, true) }} title={`${supplier.name} · ${supplier.verified ? 'Verified supplier' : 'Supplier'}`}/>)}</MarkerClusterGroup>}
+            <MarkerClusterGroup chunkedLoading showCoverageOnHover={false} spiderfyOnMaxZoom>{visible.map((supplier) => <Marker key={supplier.id} position={[supplier.lat, supplier.lng]} icon={supplierIcon(supplier, selectedId === supplier.id)} eventHandlers={{ click: () => selectSupplier(supplier, true) }} title={`${supplier.name} · ${supplier.verified ? 'Verified supplier' : 'Supplier'}`}/>)}</MarkerClusterGroup>
             <MapFit center={location} coverage={filterValues.coverage} radiusKm={filterValues.radiusKm} rows={visible}/>
             <RecenterSelected supplier={selectedSupplier} active={recenterSelected && view === 'map'}/>
             <MapZoomTools center={location}/>
           </MapContainer>
-          <div className="map-mode-control"><button className={densityMode ? 'active' : ''} aria-pressed={densityMode} onClick={() => setDensityMode(!densityMode)}>Density</button></div>
           <div className="map-legend"><span className="buyer-legend-dot"/><span>Your location</span><span className="legend-sep"/><span className={`coverage-legend ${filterValues.coverage}`}/><span>{filterValues.coverage === 'city' ? 'City boundary' : `${filterValues.radiusKm} km radius`}</span><span className="legend-sep"/><span className="legend-pin verified-legend">✓</span><span>Verified</span><span className="legend-pin unverified-legend">•</span><span>Other</span><span className="legend-sep"/><span className="legend-cluster">{visible.length}</span><span>Suppliers</span></div>
         </div>
         <aside className="supplier-list" aria-label="Supplier results"><div className="list-scroll">{visible.length ? visible.map((supplier, index) => <SupplierCard key={supplier.id} supplier={supplier} index={index} selected={selectedId === supplier.id} isShortlisted={shortlist.includes(supplier.id)} onToggleShortlist={toggleShortlist} onSelect={selectSupplier} onDetails={(item) => { selectSupplier(item); setDetail(true); }} onEnquiry={(item) => { selectSupplier(item); setEnquiry(true); }}/>) : <EmptyState title="No suppliers match these filters" action={<ActionButton variant="outline" onClick={clearFilters}>Clear all filters</ActionButton>}>Try a larger radius, a different business type, or clear your filters.</EmptyState>}</div></aside>
